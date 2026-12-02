@@ -6,7 +6,10 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 enum class Role {
-    IDLE, EMITTER, RECEIVER;
+    IDLE, EMITTER, RECEIVER,
+
+    /** Someone in a call: no baby, no parents, everyone hears everyone. */
+    PARTICIPANT;
 
     /** Roles that receive the frames sent by this role; parents also hear each other. */
     val audience: Set<Role>
@@ -14,7 +17,11 @@ enum class Role {
             EMITTER -> setOf(RECEIVER)
             RECEIVER -> setOf(EMITTER, RECEIVER)
             IDLE -> emptySet()
+            PARTICIPANT -> setOf(PARTICIPANT)
         }
+
+    /** Calls and monitoring never share a room. */
+    val isCall get() = this == PARTICIPANT
 }
 
 /**
@@ -39,7 +46,7 @@ sealed interface PeerMessage {
         val quiet: Boolean? = null,
     ) : PeerMessage
 
-    /** Baby sound, or a parent talking to one baby. 16-bit little-endian mono PCM, see [AudioSpec]. */
+    /** Baby sound, a parent talking to one baby, or a call participant. 16-bit little-endian mono PCM, see [AudioSpec]. */
     @Serializable
     @SerialName("audio")
     class Audio(val pcm: ByteArray) : PeerMessage
@@ -58,7 +65,10 @@ sealed interface PeerMessage {
     @SerialName("force")
     data object ForceListen : PeerMessage
 
-    /** The emitter stops on purpose: the parents forget it instead of raising the lost-link alarm. */
+    /**
+     * The sender stops on purpose: parents forget an emitter instead of raising the lost-link alarm,
+     * call participants drop it at once instead of waiting for it to come back.
+     */
     @Serializable
     @SerialName("leaving")
     data object Leaving : PeerMessage

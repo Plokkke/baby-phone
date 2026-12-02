@@ -51,6 +51,14 @@ class PairingTest {
     }
 
     @Test
+    fun `call and pairing links are never mistaken for each other`() {
+        val secret = PairingSecret.generate()
+        assertEquals(secret, CallLink.parse(CallLink.build(url, secret)))
+        assertNull(PairingLink.parse(CallLink.build(url, secret)))
+        assertNull(CallLink.parse(PairingLink.build(url, secret)))
+    }
+
+    @Test
     fun `foreign or broken links are rejected`() {
         assertNull(PairingLink.parse("https://example.com/other#s=abc"))
         assertNull(PairingLink.parse("$url/pair"))

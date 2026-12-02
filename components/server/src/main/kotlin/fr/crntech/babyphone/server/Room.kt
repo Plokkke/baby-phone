@@ -3,6 +3,7 @@ package fr.crntech.babyphone.server
 import fr.crntech.babyphone.shared.Peer
 import fr.crntech.babyphone.shared.ServerEvent
 import fr.crntech.babyphone.shared.Wire
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
@@ -38,6 +39,9 @@ class Room {
     val isEmpty get() = members.isEmpty()
     val size get() = members.size
 
+    /** A call room only takes participants, a monitoring room never does; a reconnecting device is not counted. */
+    fun accepts(peer: Peer) = members.values.all { it.peer.deviceId == peer.deviceId || it.peer.role.isCall == peer.role.isCall }
+
     fun add(member: Member) {
         members.put(member.peer.deviceId, member)?.kick()
         publishPresence()
@@ -57,15 +61,27 @@ class Room {
     }
 }
 
+sealed interface Admission {
+    class Joined(val room: Room) : Admission
+
+    enum class Refused(val code: CloseReason.Codes, val reason: String) : Admission {
+        FULL(CloseReason.Codes.TRY_AGAIN_LATER, "Room is full"),
+        OTHER_KIND(CloseReason.Codes.VIOLATED_POLICY, "Calls and monitoring never share a room"),
+    }
+}
+
 class RoomRegistry(private val maxMembersPerRoom: Int) {
     private val rooms = HashMap<String, Room>()
 
-    /** Returns null when the room is full. A device reconnecting replaces its previous session. */
+    /** A device reconnecting replaces its previous session. */
     @Synchronized
-    fun join(roomId: String, member: Member): Room? {
+    fun join(roomId: String, member: Member): Admission {
         val room = rooms.getOrPut(roomId, ::Room)
-        if (room.size >= maxMembersPerRoom) return null
-        return room.also { it.add(member) }
+        return when {
+            !room.accepts(member.peer) -> Admission.Refused.OTHER_KIND
+            room.size >= maxMembersPerRoom -> Admission.Refused.FULL
+            else -> Admission.Joined(room.also { it.add(member) })
+        }
     }
 
     @Synchronized

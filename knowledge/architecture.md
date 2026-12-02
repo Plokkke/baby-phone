@@ -51,7 +51,9 @@ hence the suspending `PeerCodec` / `PairingSecret.roomId()`. The frame format is
 - Anyone can re-scan the QR to add a receiver. "Réinitialiser l'appairage" rotates the secret.
 
 ## Routing (server)
-- `EMITTER → RECEIVER`, `RECEIVER → EMITTER`, `IDLE → nobody` (`Role.audience`).
+- `EMITTER → RECEIVER`, `RECEIVER → EMITTER`, `IDLE → nobody`, `PARTICIPANT → PARTICIPANT` (`Role.audience`).
+- A room is either a monitoring room or a call room: the server refuses a `PARTICIPANT` in a room holding
+  other roles, and the other roles in a room holding participants (close `1008`).
 - Each member has a 64-frame outbox dropping the oldest frames: a slow phone never delays the others.
 
 ## Audio
@@ -86,10 +88,53 @@ hence the suspending `PeerCodec` / `PairingSecret.roomId()`. The frame format is
 - **Browsers** cannot read the system volume nor touch DND: only "audio blocked until a click" and
   "notifications denied" are detected, plus a test chime.
 
+## Calls (home station ↔ phones)
+
+A voice call between the home audio station (ESP32-A1S on ESPHome, in Home Assistant) and the family's phones,
+for instance to talk to a child home alone without a phone. A call is not monitoring: no threshold, no emitter,
+no receiver, only **participants** who all hear each other. The wire format a non-Kotlin client implements is
+[`protocol.md`](protocol.md); the delivery plan is in [`backlog.md`](backlog.md).
+
+```
+ Station button ─▶ HA event ─▶ push to phones ─▶ HA "Call" view ─▶ "Rejoindre" = https://<host>/call#s=<secret>
+                                                                         │ intent://…/call?s=… (on-device)
+ Station (C++ client, always connected)  ◀── /ws/{roomId} ──▶  phones (role PARTICIPANT, full duplex)
+```
+
+Decisions:
+- **DÉCIDÉ** Same relay, same security (`roomId`/key derived from a 32-byte secret, CBOR + AES-256-GCM, plaintext
+  presence), but a **separate call room**. The baby/parents rooms get no "station" role.
+- **DÉCIDÉ** A role `PARTICIPANT` whose audience is the other participants, rather than a room type: routing stays
+  one rule (`Role.audience`). The server refuses to mix participants with monitoring roles in one room.
+- **DÉCIDÉ** Nothing to do at home: the station stays connected to its call room for good, silent while alone.
+  The call starts when a phone joins and ends when the last phone leaves (`Leaving`, or 5 s after it disappears
+  from the presence, so a network switch does not hang up). Chime and LED at start and end, for privacy.
+- **DÉCIDÉ** Several phones can share a call; a phone joins a running call through the same link, notified or not.
+- **DÉCIDÉ** Hidden in the app: no "Call" mode in the interface. A call is only entered through a `/call#s=…` link,
+  which Home Assistant hands out. The app stores nothing about calls: the link is the identifier.
+- **DÉCIDÉ** Home Assistant is the control surface. The station button is an HA event; HA notifies the phones with a
+  `clickAction` to an HA dashboard view holding the "Rejoindre" button. **The secret never travels in a push
+  notification** (FCM would see the fragment). It lives in the private HA configuration and the firmware secrets,
+  never in a public repository.
+- **DÉCIDÉ** `PROTOCOL_VERSION` stays at 1: monitoring messages do not change and older apps never meet a participant
+  (they cannot join a call room). An app that does see an unknown role drops that presence update instead of crashing.
+- **DÉCIDÉ** Uncompressed PCM at first (same `Audio` message as monitoring), for the station's sake. Opus comes later,
+  with byte strings for audio, as one `PROTOCOL_VERSION` bump.
+- **DÉCIDÉ** No web client for calls for now: `/call` on a computer or an iPhone says calls are joined from the
+  Android app, and never redirects to `/web/` (which would take the call secret for a pairing).
+- **DÉCIDÉ** No participant status message: a muted phone sends no audio, and "speaking" is derived from the audio
+  frames received from each participant.
+- **DÉCIDÉ** Android: microphone + media playback foreground service (as monitoring), not `phoneCall`, which would
+  require a Telecom `ConnectionService`. Voice path: `VOICE_COMMUNICATION` source, `MODE_IN_COMMUNICATION`,
+  `AcousticEchoCanceler`/`NoiseSuppressor` when available, earpiece or loudspeaker.
+- The station is half-duplex at first (microphone muted while its speaker plays, plus 300 ms), echo cancellation
+  (ESP-SR) later.
+
 ## Extension points / roadmap
 - `net/Transport` is the seam for a **LAN mode** (NSD discovery, emitter hosts a local WebSocket):
   `PeerLink`, sessions and UI stay unchanged. Pick the transport in `AppContainer.peerLink`.
 - Opus via `MediaCodec` (API 29+) would cut bandwidth ~10×; plug it between `Microphone` and `PeerMessage.Audio`.
+  Bundled with byte-string audio and a `PROTOCOL_VERSION` bump, for monitoring and calls alike.
 - Acoustic echo cancellation for full-duplex talk-back.
 - Cry detection (TFLite YAMNet) as an alternative trigger to the dB threshold.
 - Push (FCM) wake-up of receivers when the app is killed.

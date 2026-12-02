@@ -36,7 +36,7 @@ class AppContainer(private val platform: Platform) {
                 link, settings, platform.microphone, platform.speaker, platform.battery, platform.quietMode, current.marginDb,
             )
             Role.RECEIVER -> ReceiverSession(link, platform.microphone, platform.speaker, platform.alarm(), platform.soundOutput)
-            Role.IDLE -> error("Idle devices do not monitor")
+            Role.IDLE, Role.PARTICIPANT -> error("$role devices do not monitor")
         }
     }
 }

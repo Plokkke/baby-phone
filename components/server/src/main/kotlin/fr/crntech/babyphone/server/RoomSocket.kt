@@ -24,8 +24,10 @@ fun Route.roomSocket(registry: RoomRegistry) = webSocket("${Endpoints.SOCKET_PAT
         return@webSocket close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Invalid room or peer"))
     }
     val member = Member(peer)
-    val room = registry.join(roomId, member)
-        ?: return@webSocket close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Room is full"))
+    val room = when (val admission = registry.join(roomId, member)) {
+        is Admission.Joined -> admission.room
+        is Admission.Refused -> return@webSocket close(CloseReason(admission.code, admission.reason))
+    }
 
     val tag = "room=${roomId.take(8)} device=${peer.deviceId.take(8)} role=${peer.role}"
     log.info("joined {}", tag)
