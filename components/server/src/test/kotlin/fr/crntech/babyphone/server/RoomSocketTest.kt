@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
@@ -77,6 +78,29 @@ class RoomSocketTest {
         assertContentEquals(byteArrayOf(9), emitter.nextBinary())
         assertContentEquals(byteArrayOf(9), otherReceiver.nextBinary())
         assertNull(receiver.nextBinary())
+    }
+
+    @Test
+    fun `call participants hear every other participant`() = serverTest { client ->
+        val station = client.join("station", Role.PARTICIPANT)
+        val phone = client.join("phone", Role.PARTICIPANT)
+        val otherPhone = client.join("other-phone", Role.PARTICIPANT)
+        phone.awaitPeers(3)
+
+        phone.send(byteArrayOf(4))
+        assertContentEquals(byteArrayOf(4), station.nextBinary())
+        assertContentEquals(byteArrayOf(4), otherPhone.nextBinary())
+        assertNull(phone.nextBinary())
+    }
+
+    @Test
+    fun `calls and monitoring never share a room`() = serverTest { client ->
+        client.join("station", Role.PARTICIPANT).awaitPeers(1)
+        assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, client.join("parent", Role.IDLE).closeReason.await()?.code)
+
+        val callRoom = PairingSecret.generate().roomId()
+        client.join("parent", Role.RECEIVER, callRoom).awaitPeers(1)
+        assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, client.join("phone", Role.PARTICIPANT, callRoom).closeReason.await()?.code)
     }
 
     @Test

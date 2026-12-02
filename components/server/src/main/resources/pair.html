@@ -19,14 +19,18 @@
   <h1>👶 Baby Phone</h1>
   <p id="android" hidden>Ouverture de l'application…<br>
      Si rien ne se passe, installez Baby Phone puis scannez à nouveau le QR code.</p>
+  <p id="android-call" hidden>Ouverture de l'appel…<br>
+     Si rien ne se passe, installez ou mettez à jour Baby Phone puis rouvrez le lien.</p>
+  <p id="call-unsupported" hidden>Les appels se rejoignent depuis l'application Android.</p>
   <p id="install" hidden>L'application Android n'est pas encore disponible sur le Play Store.<br>
      En attendant, ouvrez <strong class="web-url"></strong> sur un ordinateur.</p>
   <p id="ios" hidden>Baby Phone n'existe pas sur iPhone.<br>
      Ouvrez <strong class="web-url"></strong> sur un ordinateur, ou scannez le QR code avec un appareil Android.</p>
-  <p class="note">Le code d'appairage reste sur votre appareil, il n'est jamais envoyé à ce serveur.</p>
+  <p class="note">Le code secret du lien reste sur votre appareil, il n'est jamais envoyé à ce serveur.</p>
 </main>
 <script>
   // Phones land here from / or from a pairing link the app did not catch (not installed, or opened in a browser).
+  // Every device lands here from a call link: only the Android app joins calls.
   const ANDROID_PACKAGE = {{ANDROID_PACKAGE}};
   const PLAY_STORE_URL = {{PLAY_STORE_URL}};
 
@@ -34,17 +38,21 @@
   document.querySelectorAll('.web-url').forEach(el => { el.textContent = `${location.host}/web`; });
   const pairing = location.hash.slice(1);
   const userAgent = navigator.userAgent;
+  const path = location.pathname.replace(/\/$/, '');
+  const call = path === '/call';
 
   if (new URLSearchParams(location.search).has('install')) {
     show('install');
   } else if (/Android/.test(userAgent)) {
-    show('android');
+    show(call ? 'android-call' : 'android');
     // Opens the app if installed, else the store / install page. A pairing secret is handed over on-device.
     const fallback = `S.browser_fallback_url=${encodeURIComponent(PLAY_STORE_URL ?? `${location.origin}/pair?install`)}`;
     location.replace(pairing
-      ? `intent://${location.host}/pair?${pairing}#Intent;scheme=https;package=${ANDROID_PACKAGE};${fallback};end`
+      ? `intent://${location.host}${call ? path : '/pair'}?${pairing}#Intent;scheme=https;package=${ANDROID_PACKAGE};${fallback};end`
       : `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;`
         + `package=${ANDROID_PACKAGE};${fallback};end`);
+  } else if (call) {
+    show('call-unsupported');
   } else if (/iPhone|iPad|iPod/.test(userAgent)) {
     show('ios');
   } else {

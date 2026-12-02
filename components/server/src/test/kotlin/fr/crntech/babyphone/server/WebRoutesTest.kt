@@ -49,6 +49,15 @@ class WebRoutesTest {
     }
 
     @Test
+    fun `call links open the app and never the monitoring web client`() = webTest { client ->
+        listOf(DESKTOP, ANDROID, IPHONE).forEach { agent ->
+            val page = client.visit("/call", agent)
+            assertEquals(HttpStatusCode.OK, page.status, agent)
+            assertContains(page.bodyAsText(), "call-unsupported")
+        }
+    }
+
+    @Test
     fun `root sends desktops to the web client and phones to the app`() = webTest { client ->
         client.visit("/", DESKTOP).assertRedirect("/web/")
         val page = client.visit("/", ANDROID)

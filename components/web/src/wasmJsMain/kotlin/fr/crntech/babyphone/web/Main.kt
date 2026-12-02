@@ -34,7 +34,7 @@ fun main() {
 private fun pairFromUrl(viewModel: AppViewModel) {
     val fragment = window.location.hash
     if (fragment.length <= 1) return
-    viewModel.onPairingLink(window.location.origin + PairingLink.PATH + fragment)
+    viewModel.onPairingLink(window.location.origin + PairingLink.path + fragment)
     window.history.replaceState(null, "", window.location.pathname)
 }
 

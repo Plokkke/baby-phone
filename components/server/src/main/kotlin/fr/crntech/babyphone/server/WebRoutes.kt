@@ -1,5 +1,6 @@
 package fr.crntech.babyphone.server
 
+import fr.crntech.babyphone.shared.CallLink
 import fr.crntech.babyphone.shared.Endpoints
 import fr.crntech.babyphone.shared.PairingLink
 import io.ktor.http.CacheControl
@@ -32,7 +33,7 @@ private const val WEB_RESOURCES = "web"
 fun Route.webRoutes(config: ServerConfig) {
     val assetLinks = assetLinks(config)
     val health = buildJsonObject { put("status", "ok"); put("version", config.version) }.toString()
-    val pairPage = resourceText("pair.html")!!
+    val handOffPage = resourceText("pair.html")!!
         .replace("{{ANDROID_PACKAGE}}", JsonPrimitive(config.androidPackage).toString())
         .replace("{{PLAY_STORE_URL}}", (config.playStoreUrl?.let(::JsonPrimitive) ?: JsonNull).toString())
     val webIndex = resourceText("$WEB_RESOURCES/index.html")
@@ -42,18 +43,21 @@ fun Route.webRoutes(config: ServerConfig) {
 
     // Entry points: desktops get the web client, phones are handed over to the app (or the store).
     // Browsers keep the #fragment across redirects, so a pairing secret follows without reaching us.
-    listOf("/", PairingLink.PATH).forEach { path ->
+    listOf("/", PairingLink.path).forEach { path ->
         get(path) {
             if (call.request.isDesktopNavigation()) call.respondRedirect("$WEB_PATH/")
-            else call.respondText(pairPage, ContentType.Text.Html)
+            else call.respondText(handOffPage, ContentType.Text.Html)
         }
     }
 
+    // Calls have no web client: every device gets the hand-off page, which only opens the Android app.
+    get(CallLink.path) { call.respondText(handOffPage, ContentType.Text.Html) }
+
     route(WEB_PATH) {
-        get { call.respondRedirect(if (call.request.isMobile()) PairingLink.PATH else "$WEB_PATH/") }
+        get { call.respondRedirect(if (call.request.isMobile()) PairingLink.path else "$WEB_PATH/") }
         get("/") {
             when {
-                call.request.isMobile() -> call.respondRedirect(PairingLink.PATH)
+                call.request.isMobile() -> call.respondRedirect(PairingLink.path)
                 webIndex == null -> call.respondText("Web client not bundled", status = HttpStatusCode.NotFound)
                 else -> call.respondRevalidated(webIndex)
             }

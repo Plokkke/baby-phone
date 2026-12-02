@@ -13,17 +13,18 @@ import kotlinx.serialization.cbor.Cbor
 @OptIn(ExperimentalSerializationApi::class)
 class PeerCodec private constructor(private val cipher: IvAuthenticatedCipher) {
 
-    suspend fun encode(envelope: Envelope): ByteArray =
-        cipher.encrypt(CBOR.encodeToByteArray(Envelope.serializer(), envelope))
+    suspend fun encode(envelope: Envelope): ByteArray = cipher.encrypt(serialize(envelope))
 
     /** Returns null for frames that are malformed or not sealed with this pairing's key. */
-    suspend fun decode(frame: ByteArray): Envelope? = runCatching {
-        CBOR.decodeFromByteArray(Envelope.serializer(), cipher.decrypt(frame))
-    }.getOrNull()
+    suspend fun decode(frame: ByteArray): Envelope? = runCatching { deserialize(cipher.decrypt(frame)) }.getOrNull()
 
     companion object {
         /** Tolerates fields added by newer app versions. */
         private val CBOR = Cbor { ignoreUnknownKeys = true }
+
+        internal fun serialize(envelope: Envelope) = CBOR.encodeToByteArray(Envelope.serializer(), envelope)
+
+        private fun deserialize(bytes: ByteArray) = CBOR.decodeFromByteArray(Envelope.serializer(), bytes)
 
         suspend fun create(secret: PairingSecret): PeerCodec {
             val key = CryptographyProvider.Default.get(AES.GCM)

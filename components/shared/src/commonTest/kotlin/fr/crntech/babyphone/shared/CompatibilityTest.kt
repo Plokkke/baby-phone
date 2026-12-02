@@ -18,4 +18,9 @@ class CompatibilityTest {
 
     @Test
     fun `a newer peer means this device must be updated`() = assertEquals(Outdated.SELF, peer(PROTOCOL_VERSION + 1).outdated)
+
+    /** What an app sees when a newer one announces a role it does not know: no crash, the presence is skipped. */
+    @Test
+    fun `presence with an unknown role is ignored`() =
+        assertNull(Wire.decode("""{"type":"presence","peers":[{"deviceId":"x","name":"x","role":"FUTURE"}]}"""))
 }
